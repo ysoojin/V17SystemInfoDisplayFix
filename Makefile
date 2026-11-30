@@ -1,0 +1,9 @@
+ARCHS = arm64 arm64e
+TARGET = iphone:clang:latest:16.0
+THEOS_PACKAGE_SCHEME = rootless
+INSTALL_TARGET_PROCESSES = Preferences
+include $(THEOS)/makefiles/common.mk
+TWEAK_NAME = zzSystemInfoDisplayFix
+zzSystemInfoDisplayFix_FILES = SystemInfoDisplayFix.c
+zzSystemInfoDisplayFix_CFLAGS = -Wall -Wextra
+include $(THEOS_MAKE_PATH)/tweak.mk
