@@ -1,36 +1,74 @@
-name: Publish v1.2.0 RootHide only
+name: Publish RootHide DEB
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths:
+      - control
+      - Makefile
+      - '*.c'
+      - '*.plist'
       - .github/workflows/release.yml
 permissions:
   contents: write
 concurrency:
-  group: release-v1.2.0
+  group: roothide-release
   cancel-in-progress: false
 jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ldid make dpkg
+      - name: Install RootHide Theos
+        run: |
+          git clone --recursive https://github.com/roothide/theos.git "$RUNNER_TEMP/theos"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+      - name: Build and verify
+        run: |
+          set -euo pipefail
+          sed -i '' 's/^Architecture:.*/Architecture: iphoneos-arm64e/' control
+          gmake clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
+          mkdir dist
+          for f in packages/*.deb; do
+            test "$(dpkg-deb -f "$f" Architecture)" = iphoneos-arm64e
+            cp "$f" dist/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roothide-release
+          path: dist/*.deb
+          if-no-files-found: error
   publish:
+    needs: build
     runs-on: ubuntu-latest
     steps:
-      - name: Keep verified RootHide release asset only
+      - uses: actions/download-artifact@v4
+        with:
+          name: roothide-release
+          path: dist
+      - name: Publish only native RootHide package
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag=v1.2.0
-          keep=com.sahinkaa.systeminfodisplayfix_1.2.0_iphoneos-arm64e.deb
-          remove=com.sahinkaa.systeminfodisplayfix_1.2.0_iphoneos-arm64.deb
-          mkdir dist
           cd dist
-          gh release download "$tag" --pattern "$keep"
-          test "$(dpkg-deb -f "$keep" Architecture)" = iphoneos-arm64e
-          test "$(dpkg-deb -f "$keep" Version)" = 1.2.0
-          sha256sum "$keep" > SHA256SUMS.txt
-          gh release upload "$tag" SHA256SUMS.txt --clobber
-          if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$remove"; then
-            gh release delete-asset "$tag" "$remove" --yes
+          set -- *.deb
+          test "$#" -eq 1
+          test "$(dpkg-deb -f "$1" Architecture)" = iphoneos-arm64e
+          version="$(dpkg-deb -f "$1" Version)"
+          tag="v$version"
+          sha256sum "$1" > SHA256SUMS.txt
+          notes="Native RootHide package (iphoneos-arm64e) only. The 1.2-test1 build was confirmed working on iOS 17.0 / iPhone 14 Pro Max with RootHide. Other versions and devices are unverified. Install System Info separately. No RootHide Patcher conversion required."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$1" SHA256SUMS.txt --clobber
+            gh release view "$tag" --json assets --jq '.assets[].name' | while IFS= read -r asset; do
+              case "$asset" in
+                *_iphoneos-arm64.deb) gh release delete-asset "$tag" "$asset" --yes ;;
+              esac
+            done
+            gh release edit "$tag" --title "SystemInfoDisplayFix $tag (RootHide)" --notes "$notes"
+          else
+            gh release create "$tag" "$1" SHA256SUMS.txt --target "${{ github.sha }}" --title "SystemInfoDisplayFix $tag (RootHide)" --notes "$notes"
           fi
-          gh release edit "$tag" --title "SystemInfoDisplayFix v1.2.0 (RootHide)" --notes "Native RootHide release only (iphoneos-arm64e). The 1.2-test1 build was confirmed working on iPhone 14 Pro Max running iOS 17.0 with RootHide. This release preserves the existing v1.2.0 RootHide binary. Install System Info separately, then install this DEB with Sileo. No RootHide Patcher conversion is needed. The fix intentionally removes two legacy Display & Brightness rows. Other devices and versions are unverified."
-          gh release view "$tag" --json assets --jq '.assets[].name'
