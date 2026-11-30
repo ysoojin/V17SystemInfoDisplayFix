@@ -1,0 +1,28 @@
+name: Build rootless DEB
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Theos dependencies
+        run: brew install ldid make
+      - name: Install Theos
+        run: |
+          git clone --recursive https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          xcrun --sdk iphoneos --show-sdk-path
+          gmake clean package FINALPACKAGE=1
+          ls -l packages/*.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SystemInfoDisplayFix-rootless
+          path: packages/*.deb
+          if-no-files-found: error
