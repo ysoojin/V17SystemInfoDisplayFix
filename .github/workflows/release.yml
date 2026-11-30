@@ -1,0 +1,69 @@
+name: Publish v1.2.0
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/release.yml
+permissions:
+  contents: write
+concurrency:
+  group: release-v1.2.0
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      matrix:
+        scheme: [rootless, roothide]
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ldid make dpkg
+      - name: Install Theos
+        run: |
+          if [ "${{ matrix.scheme }}" = roothide ]; then
+            repo=https://github.com/roothide/theos.git
+          else
+            repo=https://github.com/theos/theos.git
+          fi
+          git clone --recursive "$repo" "$RUNNER_TEMP/theos"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+      - name: Build and verify
+        run: |
+          sed -i '' 's/^Version:.*/Version: 1.2.0/;s/^Name:.*/Name: System Info Display Fix/;s/^Description:.*/Description: System Info Display and Brightness compatibility fix for iOS 17./' control
+          arch=iphoneos-arm64
+          if [ "${{ matrix.scheme }}" = roothide ]; then arch=iphoneos-arm64e; fi
+          sed -i '' "s/^Architecture:.*/Architecture: $arch/" control
+          gmake clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=${{ matrix.scheme }}
+          mkdir dist
+          for f in packages/*.deb; do
+            test "$(dpkg-deb -f "$f" Architecture)" = "$arch"
+            test "$(dpkg-deb -f "$f" Version)" = 1.2.0
+            dpkg-deb -I "$f"
+            cp "$f" dist/
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.scheme }}
+          path: dist/*.deb
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum *.deb > SHA256SUMS.txt
+          if gh release view v1.2.0 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace published assets."
+            exit 1
+          fi
+          gh release create v1.2.0 *.deb SHA256SUMS.txt --target "${{ github.sha }}" --title "SystemInfoDisplayFix v1.2.0" --notes "iOS 17 compatibility release. RootHide test build 1.2-test1 confirmed working by the device owner on iPhone 14 Pro Max, iOS 17.0. Standard rootless package is build-tested only. Choose iphoneos-arm64e for RootHide and iphoneos-arm64 for rootless. The fix removes two legacy Display & Brightness rows; System Info must be installed separately. Other devices and versions are unverified."
