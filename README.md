@@ -16,7 +16,7 @@ The fix intentionally removes the legacy display resolution and backlight power 
 
 ## Build
 
-Actions contains separate RootHide and rootless builds. Official releases distribute only the native RootHide DEB and its SHA256 checksum.
+The Publish RootHide DEB workflow automatically builds and publishes only the native iphoneos-arm64e package and its SHA256 checksum on source changes to main, or on manual dispatch. Update Version in control for a new release tag. Existing version assets are replaced on rebuild.
 
 ## Credits
 
