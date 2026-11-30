@@ -1,0 +1,12 @@
+Package: com.sahinkaa.systeminfodisplayfix
+Name: System Info Display Fix (1.2 Test)
+Version: 1.2~test1
+Architecture: iphoneos-arm64
+Depends: firmware (>= 16.0), ellekit
+Conflicts: com.user.systeminfodisplayfix
+Replaces: com.user.systeminfodisplayfix
+Section: Tweaks
+Priority: optional
+Maintainer: sahinkaa
+Author: sahinkaa
+Description: Experimental iOS 17 diagnostic compatibility fix for System Info on iOS 16/17. Not device tested.
